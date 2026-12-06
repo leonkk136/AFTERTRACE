@@ -1,4 +1,4 @@
-# AFTERTRACE
+# Chess Coach
 
 Persönliche Schach-Analyse im Browser. Zeigt dir nicht nur den objektiv besten Zug (Stockfish 19),
 sondern auch den Zug, der **für dich** am besten ist: abhängig von deiner Wertung, der des Gegners,
@@ -15,7 +15,7 @@ npm test        # Tests der Coaching-Logik
 ## Online (GitHub Pages)
 
 Jeder Push auf `main` baut die App und veröffentlicht sie über `.github/workflows/pages.yml`
-unter `https://leonkk136.github.io/aftertrace/`. Einmalig nötig: unter **Settings → Pages → Source**
+unter `https://leonkk136.github.io/chess-coach/`. Einmalig nötig: unter **Settings → Pages → Source**
 „GitHub Actions“ auswählen.
 
 ## Was die App vorschlägt

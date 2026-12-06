@@ -24,7 +24,7 @@ export const DEFAULT_PROFILE: Profile = {
   depth: 14,
 };
 
-const KEY = "aftertrace.profile.v1";
+const KEY = "chess-coach.profile.v1";
 
 export function loadProfile(): Profile {
   try {
