@@ -27,14 +27,25 @@ Pro Stellung mindestens drei verschiedene Züge, jeweils mit objektiver Einordnu
 | --- | --- |
 | 🟢 **Für dich** | Höchste persönliche Wertung innerhalb deiner Risikogrenze |
 | 🔵 **Engine-Bester** | Objektiv bester Zug |
-| 🔴 **Riskant** | Angriff, Opfer, Königsdruck, auch wenn er objektiv schwächer ist |
-| 🟣 **Falle** | Der Gegner muss genau eine Antwort finden, sonst kippt die Partie |
+| 🔴 **Riskant: Köder** | Du lässt etwas stehen, das gratis aussieht – schlägt der Gegner zu, bestrafst du ihn |
+| 🟠 **Angriff** | Schach, Opfer, Königsdruck, auch wenn er objektiv schwächer ist |
 | ⚪ **Sicher & einfach** | Kaum schlechter, ruhig, leicht weiterzuspielen |
 | 🟡 **Alternative** | Weitere spielbare Ideen, damit es immer echte Auswahl gibt |
 
 Neben den Engine-Kandidaten prüft die App gezielt aggressive Züge (Schach, Opfer, Angriff auf
 die Königsstellung), die die Engine selbst nie vorschlagen würde (`searchmoves`).
-Wie viel „Riskant“ und „Falle“ kosten dürfen, stellst du mit der Risikobereitschaft ein (8 % bis 30 %).
+Wie viel „Köder“ und „Angriff“ kosten dürfen, stellst du mit der Risikobereitschaft ein (8 % bis 30 %).
+
+### Köder
+
+Für jeden Kandidaten (und für Züge, die neu etwas anbieten) sucht die App den verlockendsten
+Schlagzug des Gegners: ungedecktes Material oder „Bauer schlägt Springer“. Die Engine prüft, ob
+Schlagen wirklich ein Fehler ist. Ein Köder zählt nur, wenn du nach dem Anbeißen klar besser
+stehst als nach dem Bestzug. Wie oft der Gegner anbeißt, schätzt die App aus seiner Wertung
+(schwächere Spieler greifen öfter zu).
+
+Beispiel: 1.e4 e5 2.Nf3 Nc6 3.Bb5 Nf6 4.O-O Ng4 5.h3 **h5!** („Fishing Pole“) – nach 6.hxg4? hxg4
+öffnet sich die h-Linie gegen den weißen König.
 
 Tippen auf eine Karte spielt den Zug.
 

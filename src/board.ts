@@ -19,8 +19,8 @@ export interface Arrow {
 export const BRUSHES = {
   forYou: { key: "fy", color: "#16a34a", opacity: 0.9, lineWidth: 12 },
   best: { key: "be", color: "#2563eb", opacity: 0.85, lineWidth: 10 },
-  bold: { key: "bo", color: "#dc2626", opacity: 0.85, lineWidth: 10 },
-  trap: { key: "tr", color: "#9333ea", opacity: 0.85, lineWidth: 10 },
+  bait: { key: "ba", color: "#dc2626", opacity: 0.9, lineWidth: 11 },
+  attack: { key: "at", color: "#f97316", opacity: 0.85, lineWidth: 10 },
   safe: { key: "sa", color: "#94a3b8", opacity: 0.8, lineWidth: 9 },
   alt: { key: "al", color: "#eab308", opacity: 0.85, lineWidth: 9 },
 };

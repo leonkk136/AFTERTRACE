@@ -158,3 +158,95 @@ export function aggressiveCandidates(fen: string, exclude: Set<string>, n = 3): 
   }
   return scored.sort((x, y) => y.a - x.a).slice(0, n).map((x) => x.uci);
 }
+
+export interface BaitIdea {
+  /** Unser Zug, der den Köder auslegt. */
+  move: string;
+  /** Der verlockende Schlagzug des Gegners. */
+  capture: string;
+  /** 0..1 – wie "gratis" das Schlagen aussieht. */
+  temptation: number;
+  /** Materialwert des Köders. */
+  value: number;
+  /** Erst durch diesen Zug entstanden (sonst: schon hängendes Material bewusst stehen lassen). */
+  fresh: boolean;
+}
+
+/** Schlagzüge der Seite am Zug, die auf den ersten Blick Material gewinnen. */
+export function temptingCaptures(fen: string): { uci: string; temptation: number; value: number }[] {
+  const chess = new Chess(fen);
+  const them = chess.turn();
+  const us: Color = them === "w" ? "b" : "w";
+  const out: { uci: string; temptation: number; value: number }[] = [];
+  for (const m of chess.moves({ verbose: true })) {
+    if (!m.captured || m.captured === "k") continue;
+    const value = PIECE_VALUE[m.captured];
+    const attacker = PIECE_VALUE[m.piece] || 100;
+    const defended = chess.attackers(m.to, us).length > 0;
+    // Ungedeckt = sieht gratis aus. Gedeckt, aber wertvoller als der Schläger = sieht nach Gewinn aus.
+    const temptation = !defended ? 1 : value > attacker ? 0.6 : 0;
+    if (temptation > 0) out.push({ uci: m.from + m.to + (m.promotion ?? ""), temptation, value });
+  }
+  return out;
+}
+
+/** Stellung mit getauschtem Zugrecht (für "was könnte der Gegner jetzt schlagen?"). */
+function flipTurn(fen: string): string | null {
+  const parts = fen.split(" ");
+  parts[1] = parts[1] === "w" ? "b" : "w";
+  parts[3] = "-";
+  try {
+    const c = new Chess(parts.join(" "));
+    return c.fen();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Köder-Ideen: Züge, nach denen der Gegner etwas schlagen kann, das gratis aussieht –
+ * und das vorher noch nicht da war. Ob das Schlagen wirklich ein Fehler ist, prüft danach die Engine.
+ */
+export function baitIdeas(fen: string, n = 6): BaitIdea[] {
+  const chess = new Chess(fen);
+  if (chess.inCheck()) return [];
+  const flipped = flipTurn(fen);
+  const before = new Set(flipped ? temptingCaptures(flipped).map((c) => c.uci) : []);
+  const ideas: BaitIdea[] = [];
+  for (const m of chess.moves({ verbose: true })) {
+    const uci = m.from + m.to + (m.promotion ?? "");
+    const after = new Chess(fen);
+    after.move(uciToMove(uci));
+    if (after.isGameOver()) continue;
+    const caps = temptingCaptures(after.fen());
+    if (!caps.length) continue;
+    const best = caps.reduce((a, b) => (b.value * b.temptation > a.value * a.temptation ? b : a));
+    ideas.push({
+      move: uci,
+      capture: best.uci,
+      temptation: best.temptation,
+      value: best.value,
+      fresh: !before.has(best.uci),
+    });
+  }
+  // Kleine Köder (Bauern, Leichtfiguren) sind glaubwürdiger als eine hängende Dame.
+  // Neu ausgelegte Köder zuerst; einen schon hängenden Köder "stehen zu lassen" zählt auch, aber weniger.
+  const plausibility = (b: BaitIdea) =>
+    b.temptation * (b.value <= 3 ? 1 : b.value <= 5 ? 0.7 : 0.4) * (b.fresh ? 1 : 0.8);
+  return ideas.sort((a, b) => plausibility(b) - plausibility(a)).slice(0, n);
+}
+
+/** Der verlockendste Schlagzug für den Gegner nach unserem Zug (oder null). */
+export function mostTemptingAfter(fen: string, uci: string): BaitIdea | null {
+  const after = new Chess(fen);
+  try {
+    after.move(uciToMove(uci));
+  } catch {
+    return null;
+  }
+  if (after.isGameOver()) return null;
+  const caps = temptingCaptures(after.fen());
+  if (!caps.length) return null;
+  const best = caps.reduce((a, b) => (b.value * b.temptation > a.value * a.temptation ? b : a));
+  return { move: uci, capture: best.uci, temptation: best.temptation, value: best.value, fresh: false };
+}

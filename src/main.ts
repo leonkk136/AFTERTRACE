@@ -1,8 +1,8 @@
 import { Chess, type Square } from "chess.js";
 import { BRUSHES, Board, type Arrow } from "./board";
 import { coach, maxLoss, quality, riskyCap, winProb, type CandidateInput, type CoachedMove, type Suggestions } from "./coach";
-import { Engine, type Score } from "./engine";
-import { aggressiveCandidates, uciToMove } from "./features";
+import { Engine, type EngineLine, type Score } from "./engine";
+import { aggressiveCandidates, baitIdeas, mostTemptingAfter, uciToMove, type BaitIdea } from "./features";
 import { loadProfile, saveProfile, type Profile } from "./profile";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -122,7 +122,7 @@ for (const f of fields) {
 function renderRiskHint() {
   $("riskHint").textContent =
     `„Für dich“ darf bis zu ${Math.round(maxLoss(profile) * 100)} % Gewinnchance kosten, ` +
-    `„Riskant“ und „Falle“ bis zu ${Math.round(riskyCap(profile) * 100)} %.`;
+    `„Köder“ und „Angriff“ bis zu ${Math.round(riskyCap(profile) * 100)} %.`;
 }
 renderRiskHint();
 
@@ -183,9 +183,47 @@ async function analyse() {
     if (r?.length) candidates.push({ ...r[0], multipv: candidates.length + 1 });
   }
 
+  // Köder suchen: Züge, nach denen der Gegner scheinbar gratis Material schlagen kann.
+  // Die Engine prüft, ob das Schlagen ein Fehler wäre (kurze Suche), die besten werden genau bewertet.
+  const wpBest = winProb(lines[0].score);
+  const baits: { idea: BaitIdea; punish: EngineLine; wp: number }[] = [];
+  // a) Jeder Kandidat: Lässt er etwas Verlockendes stehen? b) Weitere Züge, die neu etwas anbieten.
+  const ideas: BaitIdea[] = [];
+  for (const l of candidates) {
+    const t = mostTemptingAfter(fen, l.pv[0]);
+    if (t) ideas.push(t);
+  }
+  for (const b of baitIdeas(fen, 8)) {
+    if (b.fresh && !ideas.some((x) => x.move === b.move) && ideas.length < candidates.length + 5) ideas.push(b);
+  }
+  for (const [i, idea] of ideas.entries()) {
+    $("status").textContent = `Suche Köder ${i + 1}/${ideas.length} …`;
+    const c = new Chess(fen);
+    c.move(uciToMove(idea.move));
+    c.move(uciToMove(idea.capture));
+    if (c.isGameOver()) continue;
+    const r = await engine.analyse(c.fen(), { depth: Math.max(8, depth - 5), multipv: 1 });
+    if (id !== analysisId) return;
+    if (r?.length && winProb(r[0].score) >= wpBest - 0.03) baits.push({ idea, punish: r[0], wp: winProb(r[0].score) });
+  }
+  baits.sort((a, b) => b.wp - a.wp);
+  for (const b of baits.slice(0, 3)) {
+    let line = candidates.find((l) => l.pv[0] === b.idea.move);
+    if (!line) {
+      const r = await engine.analyse(fen, { depth: Math.max(8, depth - 2), multipv: 1, searchmoves: [b.idea.move] });
+      if (id !== analysisId) return;
+      if (!r?.length) continue;
+      line = { ...r[0], multipv: candidates.length + 1 };
+      candidates.push(line);
+    }
+  }
+
   // Für jeden Kandidaten: Wie schwer ist es danach für den Gegner – und für dich?
   // Die Karten werden nach jedem Kandidaten aktualisiert, damit man nicht warten muss.
-  const inputs: CandidateInput[] = candidates.map((line) => ({ line }));
+  const inputs: CandidateInput[] = candidates.map((line) => {
+    const b = baits.find((x) => x.idea.move === line.pv[0]);
+    return { line, bait: b && { capture: b.idea.capture, temptation: b.idea.temptation, punish: b.punish } };
+  });
   for (const [i, inp] of inputs.entries()) {
     $("status").textContent = `Persönliche Bewertung: Zug ${i + 1}/${inputs.length} …`;
     const c = new Chess(fen);
@@ -207,7 +245,7 @@ async function analyse() {
   $("status").textContent = "";
 }
 
-type Kind = "forYou" | "best" | "bold" | "trap" | "safe" | "alt";
+type Kind = "forYou" | "best" | "bait" | "attack" | "safe" | "alt";
 const COLORS: Record<Kind, string> = Object.fromEntries(
   Object.entries(BRUSHES).map(([k, v]) => [k, v.color]),
 ) as Record<Kind, string>;
@@ -239,8 +277,8 @@ function renderSuggestions(s: Suggestions, whiteToMove: boolean) {
   const roles: [Kind, string, CoachedMove | undefined][] = [
     ["forYou", "Für dich", s.forYou],
     ["best", "Engine-Bester", s.best],
-    ["bold", "Riskant", s.bold],
-    ["trap", "Falle", s.trap],
+    ["bait", "Riskant: Köder", s.bait],
+    ["attack", "Angriff", s.attack],
     ["safe", "Sicher & einfach", s.safe],
     ...s.alts.map((m): [Kind, string, CoachedMove] => ["alt", "Alternative", m]),
   ];

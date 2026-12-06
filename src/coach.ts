@@ -31,6 +31,28 @@ export interface CandidateInput {
   replies?: EngineLine[];
   /** MultiPV-Analyse nach unserem Zug + bester Antwort (Sicht: wir). */
   followUps?: EngineLine[];
+  /** Köder: verlockender Schlagzug des Gegners und unsere Bestrafung danach (Sicht: wir). */
+  bait?: { capture: string; temptation: number; punish: EngineLine };
+}
+
+export interface BaitInfo {
+  /** z. B. "Springer auf g4". */
+  offered: string;
+  captureSan: string;
+  punishSan: string;
+  /** Wie viel Gewinnchance du gewinnst, wenn er anbeißt (gegenüber deinem Zug). */
+  gain: number;
+  /** Vorteil gegenüber dem Bestzug, wenn er anbeißt. */
+  edge: number;
+  /** Wahrscheinlichkeit, dass der Gegner anbeißt. */
+  take: number;
+}
+
+/** Wie gierig ein Spieler dieser Wertung nach scheinbar gratis Material greift. */
+const PIECE_NAME: Record<string, string> = { p: "Bauern", n: "Springer", b: "Läufer", r: "Turm", q: "Dame", k: "König" };
+
+export function greed(rating: number): number {
+  return 0.05 + 0.85 / (1 + Math.exp((rating - 1500) / 380));
 }
 
 export interface CoachedMove {
@@ -52,6 +74,7 @@ export interface CoachedMove {
   myGap: number;
   myMiss: number;
   bestFollowUpSan?: string;
+  bait?: BaitInfo;
   /** Praktischer Erwartungswert (Gewinnchance unter Berücksichtigung menschlicher Fehler). */
   practical: number;
   /** 0..1 – wie scharf/zweischneidig die Linie ist. */
@@ -66,8 +89,9 @@ export interface CoachedMove {
 export interface Suggestions {
   best: CoachedMove;
   forYou: CoachedMove;
-  bold?: CoachedMove;
-  trap?: CoachedMove;
+  /** Riskant: Köder auslegen. */
+  bait?: CoachedMove;
+  attack?: CoachedMove;
   safe?: CoachedMove;
   /** Weitere spielbare Ideen, damit es immer mehrere Optionen gibt. */
   alts: CoachedMove[];
@@ -81,7 +105,7 @@ export function maxLoss(p: Profile) {
   return 0.03 + 0.17 * (p.risk / 100);
 }
 
-/** Wie viel Gewinnchance ein "Riskant"- oder "Falle"-Zug kosten darf (8 % bis 30 %). */
+/** Wie viel Gewinnchance ein "Köder"- oder "Angriff"-Zug kosten darf (8 % bis 30 %). */
 export function riskyCap(p: Profile) {
   return 0.08 + 0.22 * (p.risk / 100);
 }
@@ -181,9 +205,29 @@ export function coach(fen: string, inputs: CandidateInput[], profile: Profile): 
       if (me.bestUci) bestFollowUpSan = sanLine(c2.fen(), [me.bestUci])[0];
     }
 
+    // Köder: Schlägt der Gegner das scheinbar gratis Material, steht er danach schlechter?
+    let bait: BaitInfo | undefined;
+    if (inp.bait && inp.bait.capture !== opp.bestUci) {
+      // Wenn die Engine den Schlagzug schon unter den Antworten hat, nehmen wir diese Bewertung.
+      const asReply = inp.replies?.find((r) => r.pv[0] === inp.bait!.capture);
+      const wpPunish = asReply ? 1 - winProb(asReply.score) : winProb(inp.bait.punish.score);
+      const gain = wpPunish - wp;
+      // Echter Köder: Beißt er an, stehst du klar besser als nach dem Bestzug – nicht nur besser als nach deinem eigenen Zug.
+      const edge = wpPunish - wpBest;
+      if (gain >= 0.1 && edge >= 0.08) {
+        const c3 = new Chess(fenAfter);
+        const target = c3.get(uciToMove(inp.bait.capture).to);
+        const offered = target ? `${PIECE_NAME[target.type]} auf ${uciToMove(inp.bait.capture).to}` : "Material";
+        const captureSan = c3.move(uciToMove(inp.bait.capture)).san;
+        const punishSan = sanLine(c3.fen(), [inp.bait.punish.pv[0]])[0] ?? "";
+        bait = { offered, captureSan, punishSan, gain, edge, take: greed(profile.opponentRating) * inp.bait.temptation };
+      }
+    }
+
     // Praktischer Erwartungswert: Gegner patzt → wir gewinnen oppGap; wir patzen → verlieren myGap.
     const myRisk = (1 - opp.miss) * me.miss * me.gap;
-    const practical = clamp01(wp + opp.miss * opp.gap - myRisk);
+    const oppError = Math.max(opp.miss * opp.gap, bait ? bait.take * bait.gain : 0);
+    const practical = clamp01(wp + oppError - myRisk);
     const sharpness = clamp01((opp.gap + me.gap) / 0.4 + 0.3 * +feats.isSacrifice);
 
     // Stil: Angreifer mögen aggressive Züge, solide Spieler ruhige/vereinfachende.
@@ -215,6 +259,7 @@ export function coach(fen: string, inputs: CandidateInput[], profile: Profile): 
       myGap: me.gap,
       myMiss: me.miss,
       bestFollowUpSan,
+      bait,
       practical,
       sharpness,
       personal,
@@ -230,8 +275,8 @@ export function coach(fen: string, inputs: CandidateInput[], profile: Profile): 
 
   // Jede weitere Karte zeigt einen anderen Zug – so gibt es immer echte Alternativen zum Engine-Zug.
   const shown = new Set<CoachedMove>([best, forYou]);
-  const pick = (pool: CoachedMove[], score: (m: CoachedMove) => number) => {
-    const free = pool.filter((m) => !shown.has(m));
+  const pick = (pool: CoachedMove[], score: (m: CoachedMove) => number, mayRepeat = false) => {
+    const free = mayRepeat ? pool : pool.filter((m) => !shown.has(m));
     if (!free.length) return undefined;
     const m = free.reduce((a, b) => (score(b) > score(a) ? b : a));
     shown.add(m);
@@ -239,16 +284,18 @@ export function coach(fen: string, inputs: CandidateInput[], profile: Profile): 
   };
   const rCap = riskyCap(profile);
 
-  // Riskant: aggressiv oder scharf – darf objektiv deutlich schwächer sein.
-  const bold = pick(
-    moves.filter((m) => m.loss <= rCap && (m.features.aggression >= 0.3 || m.features.isSacrifice)),
-    (m) => 0.6 * m.features.aggression + 0.4 * m.sharpness + 2 * m.oppMiss * m.oppGap - 1.5 * m.loss,
+  // Köder: Du lässt etwas hängen, das gratis aussieht – Schlagen ist aber ein Fehler.
+  const bait = pick(
+    moves.filter((m) => m.bait && m.loss <= rCap),
+    // Erwartungswert gegenüber dem Bestzug: anbeißen bringt edge, nicht anbeißen kostet loss.
+    (m) => m.bait!.take * m.bait!.edge - (1 - m.bait!.take) * m.loss * (1.5 - risk),
+    true, // Ein Köder bleibt ein Köder, auch wenn er gleichzeitig "Für dich" ist.
   );
 
-  // Falle: Der Gegner muss eine einzige Antwort finden, sonst kippt die Partie.
-  const trap = pick(
-    moves.filter((m) => m.loss <= rCap && m.oppMiss * m.oppGap >= 0.015),
-    (m) => m.oppMiss * m.oppGap - (1 - 0.5 * risk) * 0.3 * m.loss,
+  // Angriff: Schach, Opfer, Druck auf den König – darf objektiv schwächer sein.
+  const attack = pick(
+    moves.filter((m) => m.loss <= rCap && (m.features.aggression >= 0.3 || m.features.isSacrifice)),
+    (m) => 0.6 * m.features.aggression + 0.4 * m.sharpness + 2 * m.oppMiss * m.oppGap - 1.5 * m.loss,
   );
 
   // Sicher: kaum Verlust, wenig eigene Präzision nötig.
@@ -267,7 +314,7 @@ export function coach(fen: string, inputs: CandidateInput[], profile: Profile): 
 
   for (const m of moves) m.reasons = explain(m, profile);
 
-  return { best, forYou, bold, trap, safe, alts, situation: situation(wpBest), all: moves };
+  return { best, forYou, bait, attack, safe, alts, situation: situation(wpBest), all: moves };
 }
 
 function pct(x: number) {
@@ -294,7 +341,16 @@ export function explain(m: CoachedMove, p: Profile): string[] {
   if (f.isPawnStorm) r.push("Bauernsturm gegen die Königsstellung.");
   if (f.isTrade) r.push("Vereinfacht durch Abtausch.");
   if (f.isCastle) r.push("Bringt den König in Sicherheit.");
-  if (m.oppGap > 0.08 && m.bestReplySan) {
+  if (m.bait) {
+    const b = m.bait;
+    r.push(
+      `Köder: Du lässt deinen ${b.offered} stehen. ${b.captureSan} sieht für den Gegner nach Gratis-Material aus – ` +
+        `danach bestrafst du ihn mit ${b.punishSan} (+${pct(b.gain)} Gewinnchance).`,
+    );
+    r.push(`Bei ${p.opponentRating} Elo beißt der Gegner in etwa ${pct(b.take)} der Partien an.`);
+    if (m.bestReplySan) r.push(`Beißt er nicht an, ist ${m.bestReplySan} seine beste Antwort.`);
+  }
+  if (m.oppGap > 0.08 && m.bestReplySan && !m.bait) {
     r.push(
       `Der Gegner muss ${m.bestReplySan} finden – sonst verliert er etwa ${pct(m.oppGap)}. ` +
         `Bei ${p.opponentRating} Elo passiert das in rund ${pct(m.oppMiss)} der Partien.`,
