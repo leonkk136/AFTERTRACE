@@ -2,68 +2,71 @@
 <html lang="de">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#161512" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Chess Coach – persönliche Schach-Analyse</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <header>
-      <h1>Chess Coach</h1>
-      <span class="tag">Schach-Analyse, zugeschnitten auf dich</span>
+      <h1>♞ Chess Coach</h1>
+      <span class="tag">Der beste Zug – und der, der zu dir passt</span>
     </header>
     <main>
       <section class="left">
-        <div class="board-wrap">
-          <div class="evalbar"><div class="evalfill" id="evalfill"></div><span id="evaltext">0.0</span></div>
-          <div class="board-holder" id="board"></div>
-        </div>
+        <div class="evalbar" aria-label="Bewertung"><div class="evalfill" id="evalfill"></div><span id="evaltext">0.0</span></div>
+        <div class="board-holder" id="board"></div>
         <div class="controls">
-          <button id="start" title="Anfang">⏮</button>
-          <button id="back" title="Zurück">◀</button>
-          <button id="fwd" title="Vor">▶</button>
-          <button id="end" title="Ende">⏭</button>
-          <button id="flip" title="Brett drehen">⇅</button>
-          <button id="new">Neue Partie</button>
+          <button id="start" aria-label="Anfang">⏮</button>
+          <button id="back" aria-label="Zurück">◀</button>
+          <button id="fwd" aria-label="Vor">▶</button>
+          <button id="end" aria-label="Ende">⏭</button>
+          <button id="flip" aria-label="Brett drehen">⇅</button>
+          <button id="new" aria-label="Neue Partie">＋</button>
         </div>
         <div class="moves" id="moves"></div>
-        <details class="import">
-          <summary>PGN / FEN laden</summary>
-          <textarea id="importText" rows="5" placeholder="PGN einer Partie oder eine FEN-Stellung einfügen"></textarea>
-          <button id="importBtn">Laden</button>
-          <div class="error" id="importErr"></div>
-        </details>
       </section>
 
       <section class="right">
         <div class="panel">
-          <h2>Vorschläge <small id="forWhom"></small></h2>
+          <div class="panel-head">
+            <h2>Vorschläge <small id="forWhom"></small></h2>
+          </div>
           <p class="situation" id="situation">Engine lädt …</p>
           <div id="cards"></div>
           <p class="status" id="status"></p>
         </div>
 
         <details class="panel">
-          <summary><h2>Alle Kandidaten</h2></summary>
-          <table class="cands" id="cands"></table>
-        </details>
-
-        <details class="panel" open>
           <summary><h2>Dein Profil</h2></summary>
           <div class="profile">
             <label>Ich spiele
               <select id="myColor"><option value="w">Weiß</option><option value="b">Schwarz</option></select>
             </label>
-            <label>Meine Wertung <input type="number" id="myRating" min="400" max="3000" step="50" /></label>
-            <label>Gegner-Wertung <input type="number" id="opponentRating" min="400" max="3000" step="50" /></label>
-            <label>Stil <span class="hint">solide ↔ Angriff</span>
+            <label>Engine-Tiefe <input type="number" id="depth" min="8" max="22" inputmode="numeric" /></label>
+            <label>Meine Wertung <input type="number" id="myRating" min="400" max="3000" step="50" inputmode="numeric" /></label>
+            <label>Gegner-Wertung <input type="number" id="opponentRating" min="400" max="3000" step="50" inputmode="numeric" /></label>
+            <label class="wide">Stil <span class="ends"><span>solide</span><span>Angriff</span></span>
               <input type="range" id="style" min="0" max="100" />
             </label>
-            <label>Risikobereitschaft <span class="hint">sicher ↔ alles riskieren</span>
+            <label class="wide">Risikobereitschaft <span class="ends"><span>sicher</span><span>alles riskieren</span></span>
               <input type="range" id="risk" min="0" max="100" />
             </label>
-            <label>Engine-Tiefe <input type="number" id="depth" min="8" max="22" /></label>
-            <p class="hint" id="riskHint"></p>
+            <p class="hint wide" id="riskHint"></p>
           </div>
+        </details>
+
+        <details class="panel">
+          <summary><h2>Alle Kandidaten</h2></summary>
+          <div class="scroll"><table class="cands" id="cands"></table></div>
+        </details>
+
+        <details class="panel">
+          <summary><h2>PGN / FEN laden</h2></summary>
+          <textarea id="importText" rows="4" placeholder="PGN einer Partie oder eine FEN-Stellung einfügen"></textarea>
+          <button id="importBtn" class="primary">Laden</button>
+          <div class="error" id="importErr"></div>
         </details>
       </section>
     </main>

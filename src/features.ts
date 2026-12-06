@@ -36,6 +36,19 @@ function findKing(chess: Chess, color: Color): Square | null {
   return null;
 }
 
+function kingZone(k: Square): Square[] {
+  const f = k.charCodeAt(0) - 97;
+  const r = Number(k[1]);
+  const out: Square[] = [];
+  for (let df = -1; df <= 1; df++)
+    for (let dr = -1; dr <= 1; dr++) {
+      const nf = f + df;
+      const nr = r + dr;
+      if (nf >= 0 && nf < 8 && nr >= 1 && nr <= 8) out.push(`${String.fromCharCode(97 + nf)}${nr}` as Square);
+    }
+  return out;
+}
+
 function dist(a: Square, b: Square) {
   const df = Math.abs(a.charCodeAt(0) - b.charCodeAt(0));
   const dr = Math.abs(Number(a[1]) - Number(b[1]));
@@ -86,6 +99,10 @@ export function moveFeatures(fen: string, uci: string): MoveFeatures | null {
   if (enemyKing) {
     const d = dist(mv.to, enemyKing);
     kingPressure = d <= 1 ? 1 : d === 2 ? 0.8 : d === 3 ? 0.4 : 0;
+    // Greift die gezogene Figur Felder rund um den gegnerischen König an?
+    let zoneHits = 0;
+    for (const sq of kingZone(enemyKing)) if (chess.attackers(sq, us).includes(mv.to)) zoneHits++;
+    kingPressure = Math.max(kingPressure, zoneHits >= 2 ? 1 : zoneHits * 0.6);
   }
   const forward = us === "w" ? Number(mv.to[1]) - Number(mv.from[1]) : Number(mv.from[1]) - Number(mv.to[1]);
   const isPawnStorm =
@@ -101,7 +118,7 @@ export function moveFeatures(fen: string, uci: string): MoveFeatures | null {
     0.4 * +isCheck +
       0.25 * +(!!mv.captured && !isTrade) +
       0.6 * +isSacrifice +
-      0.35 * kingPressure +
+      0.5 * kingPressure +
       0.3 * +isPawnStorm +
       0.15 * +(intoEnemyHalf && mv.piece !== "k"),
   );
@@ -124,4 +141,20 @@ export function moveFeatures(fen: string, uci: string): MoveFeatures | null {
 
 export function clamp01(x: number) {
   return Math.max(0, Math.min(1, x));
+}
+
+/**
+ * Aggressive Züge (Schach, Opfer, Königsangriff), die nicht unter den Engine-Kandidaten sind.
+ * Damit tauchen auch Züge auf, die objektiv schwächer, aber praktisch gefährlich sind.
+ */
+export function aggressiveCandidates(fen: string, exclude: Set<string>, n = 3): string[] {
+  const chess = new Chess(fen);
+  const scored: { uci: string; a: number }[] = [];
+  for (const m of chess.moves({ verbose: true })) {
+    const uci = m.from + m.to + (m.promotion ?? "");
+    if (exclude.has(uci)) continue;
+    const f = moveFeatures(fen, uci);
+    if (f && f.aggression >= 0.3) scored.push({ uci, a: f.aggression });
+  }
+  return scored.sort((x, y) => y.a - x.a).slice(0, n).map((x) => x.uci);
 }

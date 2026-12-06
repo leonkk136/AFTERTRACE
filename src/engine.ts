@@ -19,6 +19,8 @@ export interface EngineLine {
 export interface AnalyseOptions {
   depth: number;
   multipv: number;
+  /** Nur diese Züge (UCI) untersuchen – auch solche, die die Engine selbst nie vorschlagen würde. */
+  searchmoves?: string[];
 }
 
 type Listener = (line: string) => void;
@@ -110,7 +112,8 @@ export class Engine {
       const done = this.waitFor((l) => l.startsWith("bestmove"));
       this.send(`setoption name MultiPV value ${opts.multipv}`);
       this.send(`position fen ${fen}`);
-      this.send(`go depth ${opts.depth}`);
+      const sm = opts.searchmoves?.length ? ` searchmoves ${opts.searchmoves.join(" ")}` : "";
+      this.send(`go depth ${opts.depth}${sm}`);
       await done;
       this.listeners.delete(listener);
 

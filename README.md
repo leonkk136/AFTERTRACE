@@ -20,14 +20,23 @@ unter `https://leonkk136.github.io/chess-coach/`. Einmalig nötig: unter **Setti
 
 ## Was die App vorschlägt
 
+Pro Stellung mindestens drei verschiedene Züge, jeweils mit objektiver Einordnung
+(Top / Gut / Ungenau / Schwächer / Zocken und wie viel Gewinnchance der Zug kostet):
+
 | Karte | Bedeutung |
 | --- | --- |
 | 🟢 **Für dich** | Höchste persönliche Wertung innerhalb deiner Risikogrenze |
-| 🔵 **Engine-Bester** | Objektiv bester Zug (MultiPV 1) |
-| 🔴 **Mutig / Risiko** | Aggressiver/schärferer Zug, objektiv noch vertretbar: Opfer, Königsangriff, Fallen |
-| ⚪ **Sicher & einfach** | Kaum schlechter, aber ruhig und leicht weiterzuspielen |
+| 🔵 **Engine-Bester** | Objektiv bester Zug |
+| 🔴 **Riskant** | Angriff, Opfer, Königsdruck, auch wenn er objektiv schwächer ist |
+| 🟣 **Falle** | Der Gegner muss genau eine Antwort finden, sonst kippt die Partie |
+| ⚪ **Sicher & einfach** | Kaum schlechter, ruhig, leicht weiterzuspielen |
+| 🟡 **Alternative** | Weitere spielbare Ideen, damit es immer echte Auswahl gibt |
 
-Ein Klick auf eine Karte (oder eine Zeile in „Alle Kandidaten“) spielt den Zug.
+Neben den Engine-Kandidaten prüft die App gezielt aggressive Züge (Schach, Opfer, Angriff auf
+die Königsstellung), die die Engine selbst nie vorschlagen würde (`searchmoves`).
+Wie viel „Riskant“ und „Falle“ kosten dürfen, stellst du mit der Risikobereitschaft ein (8 % bis 30 %).
+
+Tippen auf eine Karte spielt den Zug.
 
 ## Wie „zugeschnitten“ funktioniert (`src/coach.ts`)
 
@@ -41,6 +50,11 @@ Ein Klick auf eine Karte (oder eine Zeile in „Alle Kandidaten“) spielt den Z
    - **Stil:** Angreifer bekommen Bonus für Schach, Opfer, Königsdruck und Bauernstürme, solide Spieler für Abtausch und Rochade.
    - **Risiko:** bestimmt, wie viel objektive Bewertung du für Chancen opfern darfst (3 % bis 20 % Gewinnchance) und ob Schärfe belohnt oder bestraft wird.
    - **Lage:** Klar besser → sicher verwerten. Klar schlechter → Komplikationen suchen.
+
+## Lizenzen
+
+Brett und Figuren: [Chessground](https://github.com/lichess-org/chessground) von Lichess (GPL-3.0)
+mit den cburnett-Figuren. Engine: [Stockfish.js](https://github.com/nmrugg/stockfish.js) (GPL-3.0).
 
 ## Ideen für die nächsten Schritte
 

@@ -67,7 +67,10 @@ export interface Suggestions {
   best: CoachedMove;
   forYou: CoachedMove;
   bold?: CoachedMove;
+  trap?: CoachedMove;
   safe?: CoachedMove;
+  /** Weitere spielbare Ideen, damit es immer mehrere Optionen gibt. */
+  alts: CoachedMove[];
   /** Kurzer Lagebericht. */
   situation: string;
   all: CoachedMove[];
@@ -76,6 +79,20 @@ export interface Suggestions {
 /** Maximaler Verlust an Gewinnchance, den das Profil für einen "Für dich"-Zug akzeptiert. */
 export function maxLoss(p: Profile) {
   return 0.03 + 0.17 * (p.risk / 100);
+}
+
+/** Wie viel Gewinnchance ein "Riskant"- oder "Falle"-Zug kosten darf (8 % bis 30 %). */
+export function riskyCap(p: Profile) {
+  return 0.08 + 0.22 * (p.risk / 100);
+}
+
+/** Objektive Einordnung eines Zuges für die Anzeige. */
+export function quality(loss: number): { label: string; tone: "top" | "good" | "ok" | "risky" | "bad" } {
+  if (loss < 0.01) return { label: "Top", tone: "top" };
+  if (loss < 0.04) return { label: "Gut", tone: "good" };
+  if (loss < 0.1) return { label: "Ungenau", tone: "ok" };
+  if (loss < 0.2) return { label: "Schwächer", tone: "risky" };
+  return { label: "Zocken", tone: "bad" };
 }
 
 function sanLine(fen: string, uciMoves: string[], limit = 8): string[] {
@@ -211,22 +228,46 @@ export function coach(fen: string, inputs: CandidateInput[], profile: Profile): 
   const allowed = moves.filter((m) => m.allowed);
   const forYou = (allowed.length ? allowed : [best]).reduce((a, b) => (b.personal > a.personal ? b : a));
 
-  // Mutig: deutlich aggressiver/schärfer als "Für dich", objektiv noch vertretbar.
-  const boldCap = Math.max(cap, 0.15);
-  const boldScore = (m: CoachedMove) => 0.5 * m.features.aggression + 0.5 * m.sharpness + 2 * m.oppMiss * m.oppGap - m.loss;
-  const boldPool = moves.filter((m) => m.loss <= boldCap && m !== forYou);
-  const boldPick = boldPool.length ? boldPool.reduce((a, b) => (boldScore(b) > boldScore(a) ? b : a)) : undefined;
-  const bold = boldPick && boldScore(boldPick) > boldScore(forYou) + 0.1 ? boldPick : undefined;
+  // Jede weitere Karte zeigt einen anderen Zug – so gibt es immer echte Alternativen zum Engine-Zug.
+  const shown = new Set<CoachedMove>([best, forYou]);
+  const pick = (pool: CoachedMove[], score: (m: CoachedMove) => number) => {
+    const free = pool.filter((m) => !shown.has(m));
+    if (!free.length) return undefined;
+    const m = free.reduce((a, b) => (score(b) > score(a) ? b : a));
+    shown.add(m);
+    return m;
+  };
+  const rCap = riskyCap(profile);
+
+  // Riskant: aggressiv oder scharf – darf objektiv deutlich schwächer sein.
+  const bold = pick(
+    moves.filter((m) => m.loss <= rCap && (m.features.aggression >= 0.3 || m.features.isSacrifice)),
+    (m) => 0.6 * m.features.aggression + 0.4 * m.sharpness + 2 * m.oppMiss * m.oppGap - 1.5 * m.loss,
+  );
+
+  // Falle: Der Gegner muss eine einzige Antwort finden, sonst kippt die Partie.
+  const trap = pick(
+    moves.filter((m) => m.loss <= rCap && m.oppMiss * m.oppGap >= 0.015),
+    (m) => m.oppMiss * m.oppGap - (1 - 0.5 * risk) * 0.3 * m.loss,
+  );
 
   // Sicher: kaum Verlust, wenig eigene Präzision nötig.
-  const safeScore = (m: CoachedMove) => m.features.calm - 3 * m.myMiss * m.myGap - 0.5 * m.sharpness - 4 * m.loss;
-  const safePool = moves.filter((m) => m.loss <= 0.04 && m !== forYou);
-  const safePick = safePool.length ? safePool.reduce((a, b) => (safeScore(b) > safeScore(a) ? b : a)) : undefined;
-  const safe = safePick && safeScore(safePick) > safeScore(forYou) + 0.1 ? safePick : undefined;
+  const safe = pick(
+    moves.filter((m) => m.loss <= 0.04),
+    (m) => m.features.calm - 3 * m.myMiss * m.myGap - 0.5 * m.sharpness - 4 * m.loss,
+  );
+
+  // Immer mindestens eine echte Alternative zeigen, auch wenn nichts davon riskant ist.
+  const alts: CoachedMove[] = [];
+  while (shown.size < 4) {
+    const a = pick(moves.filter((m) => m.loss <= Math.max(rCap, 0.12)), (m) => m.personal - m.loss);
+    if (!a) break;
+    alts.push(a);
+  }
 
   for (const m of moves) m.reasons = explain(m, profile);
 
-  return { best, forYou, bold, safe, situation: situation(wpBest), all: moves };
+  return { best, forYou, bold, trap, safe, alts, situation: situation(wpBest), all: moves };
 }
 
 function pct(x: number) {
@@ -245,10 +286,11 @@ export function explain(m: CoachedMove, p: Profile): string[] {
   const r: string[] = [];
   const f = m.features;
   if (m.loss < 0.005) r.push("Objektiv einer der besten Züge.");
-  else r.push(`Kostet objektiv etwa ${pct(m.loss)} Gewinnchance gegenüber dem Bestzug.`);
+  else if (m.loss < 0.04) r.push(`Fast so gut wie der Bestzug (−${pct(m.loss)} Gewinnchance).`);
+  else r.push(`Objektiv schwächer: kostet etwa ${pct(m.loss)} Gewinnchance.`);
   if (f.isSacrifice) r.push(`Opfer: du investierst ca. ${f.sacrificeValue} Bauerneinheiten Material für Initiative.`);
   if (f.isCheck) r.push("Gibt Schach und hält die Initiative.");
-  if (f.kingPressure >= 0.8 && !f.isCheck) r.push("Erhöht den Druck auf den gegnerischen König.");
+  if (f.kingPressure >= 0.6 && !f.isCheck) r.push("Erhöht den Druck auf den gegnerischen König.");
   if (f.isPawnStorm) r.push("Bauernsturm gegen die Königsstellung.");
   if (f.isTrade) r.push("Vereinfacht durch Abtausch.");
   if (f.isCastle) r.push("Bringt den König in Sicherheit.");

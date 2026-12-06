@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@lichess-org/chessground": "^10.5.0",
     "chess.js": "^1.4.0",
     "stockfish": "^19.0.1"
   },

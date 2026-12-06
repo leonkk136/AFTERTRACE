@@ -83,3 +83,20 @@ describe("coach", () => {
     expect(s.all.find((m) => m.san === "f4")!.allowed).toBe(false);
   });
 });
+
+describe("Alternativen zum Engine-Zug", () => {
+  it("zeigt einen objektiv schwächeren, aber gefährlichen Zug als 'Riskant' oder 'Falle'", () => {
+    // Läuferopfer auf h7: kostet ~8 % Gewinnchance, aber der Gegner muss genau Kxh7 finden.
+    const fen = "r1bq1rk1/pppn1ppp/4pn2/3p4/1b1P4/2NBPN2/PPP2PPP/R1BQK2R w KQ - 0 7";
+    const inputs = [
+      { line: line(1, 40, ["e1g1"]), replies: [line(1, -40, ["c7c5"]), line(2, -45, ["b7b6"])] },
+      { line: line(2, -60, ["d3h7"]), replies: [line(1, 60, ["g8h7"]), line(2, -500, ["g8h8"])] },
+    ];
+    const s = coach(fen, inputs, { ...DEFAULT_PROFILE, opponentRating: 1000, risk: 50 })!;
+    const alt = [s.bold, s.trap].filter(Boolean).map((m) => m!.san);
+    expect(alt).toContain("Bxh7+");
+    const m = s.all.find((x) => x.san === "Bxh7+")!;
+    expect(m.loss).toBeGreaterThan(0.05);
+    expect(m.reasons[0]).toMatch(/Objektiv schwächer/);
+  });
+});

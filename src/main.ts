@@ -1,8 +1,8 @@
 import { Chess, type Square } from "chess.js";
-import { Board, type Arrow } from "./board";
-import { coach, maxLoss, winProb, type CandidateInput, type CoachedMove, type Suggestions } from "./coach";
-import { Engine, type EngineLine, type Score } from "./engine";
-import { uciToMove } from "./features";
+import { BRUSHES, Board, type Arrow } from "./board";
+import { coach, maxLoss, quality, riskyCap, winProb, type CandidateInput, type CoachedMove, type Suggestions } from "./coach";
+import { Engine, type Score } from "./engine";
+import { aggressiveCandidates, uciToMove } from "./features";
 import { loadProfile, saveProfile, type Profile } from "./profile";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -120,7 +120,9 @@ for (const f of fields) {
   });
 }
 function renderRiskHint() {
-  $("riskHint").textContent = `Für "Für dich" akzeptierst du bis zu ${Math.round(maxLoss(profile) * 100)} % weniger Gewinnchance, wenn der Zug praktisch mehr verspricht.`;
+  $("riskHint").textContent =
+    `„Für dich“ darf bis zu ${Math.round(maxLoss(profile) * 100)} % Gewinnchance kosten, ` +
+    `„Riskant“ und „Falle“ bis zu ${Math.round(riskyCap(profile) * 100)} %.`;
 }
 renderRiskHint();
 
@@ -163,58 +165,68 @@ async function analyse() {
   $("status").textContent = "Engine rechnet die Kandidaten …";
 
   const depth = profile.depth;
-  const lines = await engine.analyse(fen, { depth, multipv: 5 }, (ls) => {
+  const lines = await engine.analyse(fen, { depth, multipv: 6 }, (ls) => {
     if (id !== analysisId) return;
     renderEval(ls[0].score, whiteToMove);
-    const from = ls[0].pv[0].slice(0, 2) as Square;
-    const to = ls[0].pv[0].slice(2, 4) as Square;
-    board.setArrows([{ from, to, color: "#3b82f6" }]);
+    const { from, to } = uciToMove(ls[0].pv[0]);
+    board.setArrows([{ from, to, brush: "best" }]);
   });
   if (!lines || id !== analysisId) return;
 
+  // Zusätzlich aggressive Züge prüfen, die die Engine selbst nicht vorschlagen würde.
+  const candidates = [...lines];
+  const extras = aggressiveCandidates(fen, new Set(lines.map((l) => l.pv[0])), 3);
+  for (const u of extras) {
+    $("status").textContent = "Prüfe riskante Alternativen …";
+    const r = await engine.analyse(fen, { depth: Math.max(8, depth - 2), multipv: 1, searchmoves: [u] });
+    if (id !== analysisId) return;
+    if (r?.length) candidates.push({ ...r[0], multipv: candidates.length + 1 });
+  }
+
   // Für jeden Kandidaten: Wie schwer ist es danach für den Gegner – und für dich?
-  const inputs: CandidateInput[] = [];
-  for (const [i, line] of lines.entries()) {
-    $("status").textContent = `Persönliche Bewertung: Kandidat ${i + 1}/${lines.length} …`;
+  // Die Karten werden nach jedem Kandidaten aktualisiert, damit man nicht warten muss.
+  const inputs: CandidateInput[] = candidates.map((line) => ({ line }));
+  for (const [i, inp] of inputs.entries()) {
+    $("status").textContent = `Persönliche Bewertung: Zug ${i + 1}/${inputs.length} …`;
     const c = new Chess(fen);
-    c.move(uciToMove(line.pv[0]));
-    let replies: EngineLine[] | undefined;
-    let followUps: EngineLine[] | undefined;
+    c.move(uciToMove(inp.line.pv[0]));
     if (!c.isGameOver()) {
-      replies = (await engine.analyse(c.fen(), { depth: Math.max(6, depth - 4), multipv: 3 })) ?? undefined;
+      inp.replies = (await engine.analyse(c.fen(), { depth: Math.max(6, depth - 4), multipv: 3 })) ?? undefined;
       if (id !== analysisId) return;
-      if (replies?.length) {
-        c.move(uciToMove(replies[0].pv[0]));
+      if (inp.replies?.length) {
+        c.move(uciToMove(inp.replies[0].pv[0]));
         if (!c.isGameOver()) {
-          followUps = (await engine.analyse(c.fen(), { depth: Math.max(6, depth - 6), multipv: 2 })) ?? undefined;
+          inp.followUps = (await engine.analyse(c.fen(), { depth: Math.max(6, depth - 6), multipv: 2 })) ?? undefined;
           if (id !== analysisId) return;
         }
       }
     }
-    inputs.push({ line, replies, followUps });
+    const partial = coach(fen, inputs, p);
+    if (partial) renderSuggestions(partial, whiteToMove);
   }
-
-  const s = coach(fen, inputs, p);
   $("status").textContent = "";
-  if (s) renderSuggestions(s, whiteToMove);
 }
 
-const COLORS = { best: "#3b82f6", forYou: "#22c55e", bold: "#ef4444", safe: "#a3a3a3" };
+type Kind = "forYou" | "best" | "bold" | "trap" | "safe" | "alt";
+const COLORS: Record<Kind, string> = Object.fromEntries(
+  Object.entries(BRUSHES).map(([k, v]) => [k, v.color]),
+) as Record<Kind, string>;
 
-function card(kind: keyof typeof COLORS, title: string, m: CoachedMove, whiteToMove: boolean) {
-  const d = document.createElement("div");
+function card(kind: Kind, title: string, m: CoachedMove, whiteToMove: boolean) {
+  const q = quality(m.loss);
+  const d = document.createElement("button");
   d.className = `card ${kind}`;
+  d.style.setProperty("--c", COLORS[kind]);
   d.innerHTML = `
     <div class="card-head">
-      <span class="dot" style="background:${COLORS[kind]}"></span>
       <span class="title">${title}</span>
-      <span class="san">${m.san}</span>
-      <span class="score">${fmtScore(m.score, whiteToMove)}</span>
+      <span class="chip ${q.tone}">${q.label}${m.loss >= 0.01 ? ` −${Math.round(m.loss * 100)} %` : ""}</span>
     </div>
+    <div class="card-move"><span class="san">${m.san}</span><span class="score">${fmtScore(m.score, whiteToMove)}</span></div>
     <ul>${m.reasons.map((r) => `<li>${r}</li>`).join("")}</ul>
     <div class="pv">${m.pvSan.join(" ")}</div>`;
   d.onclick = () => playMove(m.uci);
-  d.title = "Klicken, um den Zug zu spielen";
+  d.title = "Tippen, um den Zug zu spielen";
   return d;
 }
 
@@ -223,36 +235,34 @@ function renderSuggestions(s: Suggestions, whiteToMove: boolean) {
   const cards = $("cards");
   cards.innerHTML = "";
   const arrows: Arrow[] = [];
-  const add = (kind: keyof typeof COLORS, title: string, m?: CoachedMove) => {
-    if (!m) return;
-    cards.appendChild(card(kind, title, m, whiteToMove));
-    const { from, to } = uciToMove(m.uci);
-    if (!arrows.some((a) => a.from === from && a.to === to)) arrows.push({ from, to, color: COLORS[kind] });
-  };
   // Ein Zug kann mehrere Rollen haben – dann eine Karte mit kombiniertem Titel.
-  const roles: [keyof typeof COLORS, string, CoachedMove | undefined][] = [
+  const roles: [Kind, string, CoachedMove | undefined][] = [
     ["forYou", "Für dich", s.forYou],
     ["best", "Engine-Bester", s.best],
-    ["bold", "Mutig / Risiko", s.bold],
+    ["bold", "Riskant", s.bold],
+    ["trap", "Falle", s.trap],
     ["safe", "Sicher & einfach", s.safe],
+    ...s.alts.map((m): [Kind, string, CoachedMove] => ["alt", "Alternative", m]),
   ];
   const seen = new Set<string>();
   for (const [kind, , m] of roles) {
     if (!m || seen.has(m.uci)) continue;
     seen.add(m.uci);
     const title = roles.filter(([, , o]) => o?.uci === m.uci).map(([, t]) => t).join(" · ");
-    add(kind, title, m);
+    cards.appendChild(card(kind, title, m, whiteToMove));
+    const { from, to } = uciToMove(m.uci);
+    arrows.push({ from, to, brush: kind });
   }
   board.setArrows(arrows.reverse());
 
   const t = $("cands");
-  t.innerHTML = `<tr><th>Zug</th><th>Eval</th><th>Verlust</th><th>Gegner patzt</th><th>Schärfe</th><th>Praktisch</th><th>Für dich</th></tr>`;
+  t.innerHTML = `<tr><th>Zug</th><th>Eval</th><th>Verlust</th><th>Gegner patzt</th><th>Schärfe</th><th>Für dich</th></tr>`;
   for (const m of [...s.all].sort((a, b) => b.personal - a.personal)) {
     const tr = document.createElement("tr");
     if (!m.allowed) tr.className = "dim";
-    tr.innerHTML = `<td>${m.san}</td><td>${fmtScore(m.score, whiteToMove)}</td><td>${(m.loss * 100).toFixed(1)}%</td>
-      <td>${(m.oppMiss * 100).toFixed(0)}% × ${(m.oppGap * 100).toFixed(0)}%</td><td>${(m.sharpness * 100).toFixed(0)}</td>
-      <td>${(m.practical * 100).toFixed(1)}%</td><td>${(m.personal * 100).toFixed(1)}</td>`;
+    tr.innerHTML = `<td>${m.san}</td><td>${fmtScore(m.score, whiteToMove)}</td><td>${(m.loss * 100).toFixed(0)}%</td>
+      <td>${(m.oppMiss * m.oppGap * 100).toFixed(1)}%</td><td>${(m.sharpness * 100).toFixed(0)}</td>
+      <td>${(m.personal * 100).toFixed(1)}</td>`;
     tr.onclick = () => playMove(m.uci);
     t.appendChild(tr);
   }
