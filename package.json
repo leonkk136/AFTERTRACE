@@ -1,0 +1,23 @@
+{
+  "name": "aftertrace",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Persönliche Schach-Analyse: Engine-Bestzug plus Vorschläge, die zu deinem Stil und Risiko passen.",
+  "scripts": {
+    "postinstall": "node scripts/copy-engine.mjs",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0",
+    "stockfish": "^19.0.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0",
+    "vitest": "^3.2.0"
+  }
+}

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AFTERTRACE – persönliche Schach-Analyse</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>AFTERTRACE</h1>
+      <span class="tag">Schach-Analyse, zugeschnitten auf dich</span>
+    </header>
+    <main>
+      <section class="left">
+        <div class="board-wrap">
+          <div class="evalbar"><div class="evalfill" id="evalfill"></div><span id="evaltext">0.0</span></div>
+          <div class="board-holder" id="board"></div>
+        </div>
+        <div class="controls">
+          <button id="start" title="Anfang">⏮</button>
+          <button id="back" title="Zurück">◀</button>
+          <button id="fwd" title="Vor">▶</button>
+          <button id="end" title="Ende">⏭</button>
+          <button id="flip" title="Brett drehen">⇅</button>
+          <button id="new">Neue Partie</button>
+        </div>
+        <div class="moves" id="moves"></div>
+        <details class="import">
+          <summary>PGN / FEN laden</summary>
+          <textarea id="importText" rows="5" placeholder="PGN einer Partie oder eine FEN-Stellung einfügen"></textarea>
+          <button id="importBtn">Laden</button>
+          <div class="error" id="importErr"></div>
+        </details>
+      </section>
+
+      <section class="right">
+        <div class="panel">
+          <h2>Vorschläge <small id="forWhom"></small></h2>
+          <p class="situation" id="situation">Engine lädt …</p>
+          <div id="cards"></div>
+          <p class="status" id="status"></p>
+        </div>
+
+        <details class="panel">
+          <summary><h2>Alle Kandidaten</h2></summary>
+          <table class="cands" id="cands"></table>
+        </details>
+
+        <details class="panel" open>
+          <summary><h2>Dein Profil</h2></summary>
+          <div class="profile">
+            <label>Ich spiele
+              <select id="myColor"><option value="w">Weiß</option><option value="b">Schwarz</option></select>
+            </label>
+            <label>Meine Wertung <input type="number" id="myRating" min="400" max="3000" step="50" /></label>
+            <label>Gegner-Wertung <input type="number" id="opponentRating" min="400" max="3000" step="50" /></label>
+            <label>Stil <span class="hint">solide ↔ Angriff</span>
+              <input type="range" id="style" min="0" max="100" />
+            </label>
+            <label>Risikobereitschaft <span class="hint">sicher ↔ alles riskieren</span>
+              <input type="range" id="risk" min="0" max="100" />
+            </label>
+            <label>Engine-Tiefe <input type="number" id="depth" min="8" max="22" /></label>
+            <p class="hint" id="riskHint"></p>
+          </div>
+        </details>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
