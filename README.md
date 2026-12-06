@@ -12,6 +12,12 @@ npm run dev     # http://localhost:5173
 npm test        # Tests der Coaching-Logik
 ```
 
+## Online (GitHub Pages)
+
+Jeder Push auf `main` baut die App und veröffentlicht sie über `.github/workflows/pages.yml`
+unter `https://leonkk136.github.io/aftertrace/`. Einmalig nötig: unter **Settings → Pages → Source**
+„GitHub Actions“ auswählen.
+
 ## Was die App vorschlägt
 
 | Karte | Bedeutung |
